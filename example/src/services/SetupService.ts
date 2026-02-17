@@ -63,16 +63,10 @@ export const SetupService = async (background = false) => {
     ],
     progressUpdateEventInterval: 2,
     customActions: {
-      customActionsList: [
-        'customAction1',
-        'customAction2',
-        'customAction3',
-        'customAction4',
-      ],
-      customAction1: 1,
-      customAction2: 0,
-      customAction3: 2,
-      customAction4: 3,
+      customActionsList: ['like', 'dislike', 'stop'],
+      like: 4,
+      dislike: 6,
+      stop: 5,
     },
   });
   await TrackPlayer.setRepeatMode(DefaultRepeatMode);

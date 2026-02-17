@@ -38,11 +38,12 @@
     "type": "hls"
   },
   {
-    "url": "https://ais-sa5.cdnstream1.com/b75154_128mp3",
+    "url": "https://streams.radiobob.de/jazz/mp3-192",
     "title": "Smooth Jazz 24/7",
-    "artist": "New York, NY",
+    "artist": "RadioBob.de",
     "artwork": "https://rntp.dev/example/smooth-jazz-24-7.jpeg",
-    "isLiveStream": true
+    "isLiveStream": true,
+    "mediaId": "smooth-jazz-livestream"
   },
   {
     "url": "https://traffic.libsyn.com/atpfm/atp545.mp3",

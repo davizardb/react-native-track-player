@@ -1,9 +1,32 @@
 import { Platform, NativeModules } from 'react-native';
-import TrackPlayer, { Event, State } from 'react-native-track-player';
+import TrackPlayer, { Event, State, Capability } from 'react-native-track-player';
 import { SetupService } from './SetupService';
 import { QueueInitialTracksService } from './QueueInitialTracksService';
 
 const { RNTPWidgetModule } = NativeModules;
+
+let isResettingLivestream = false;
+
+const updateNotificationForTrack = async (mediaId?: string) => {
+  if (mediaId === 'smooth-jazz-livestream') {
+    // For the Smooth Jazz livestream, only show Play/Pause and Stop buttons
+    await TrackPlayer.updateOptions({
+      compactCapabilities: [Capability.Play, Capability.Pause, Capability.Stop],
+      notificationCapabilities: [Capability.Play, Capability.Pause, Capability.Stop],
+    });
+  } else {
+    // Default notification capabilities
+    await TrackPlayer.updateOptions({
+      compactCapabilities: [Capability.Play, Capability.Pause],
+      notificationCapabilities: [
+        Capability.Play,
+        Capability.Pause,
+        Capability.SeekTo,
+        Capability.JumpBackward,
+      ],
+    });
+  }
+};
 
 export async function PlaybackService() {
   (async () => {
@@ -12,13 +35,17 @@ export async function PlaybackService() {
   })();
   
   console.log('registering playback listeners');
-  TrackPlayer.addEventListener(Event.RemotePause, () => {
+  TrackPlayer.addEventListener(Event.RemotePause, async () => {
     console.log('Event.RemotePause');
+    const track = await TrackPlayer.getActiveTrack();
+    await updateNotificationForTrack(track?.mediaId);
     TrackPlayer.fadeOutPause();
   });
 
-  TrackPlayer.addEventListener(Event.RemotePlay, () => {
+  TrackPlayer.addEventListener(Event.RemotePlay, async () => {
     console.log('Event.RemotePlay');
+    const track = await TrackPlayer.getActiveTrack();
+    await updateNotificationForTrack(track?.mediaId);
     TrackPlayer.play();
     TrackPlayer.setAnimatedVolume({
       volume: 1,
@@ -45,6 +72,11 @@ export async function PlaybackService() {
   TrackPlayer.addEventListener(Event.RemotePrevious, () => {
     console.log('Event.RemotePrevious');
     TrackPlayer.fadeOutPrevious();
+  });
+
+  TrackPlayer.addEventListener(Event.RemoteStop, async () => {
+    console.log('Event.RemoteStop');
+    await TrackPlayer.stop();
   });
 
   TrackPlayer.addEventListener(Event.RemoteJumpForward, async (event) => {
@@ -106,14 +138,68 @@ export async function PlaybackService() {
 
   TrackPlayer.addEventListener(Event.RemoteCustomAction, (event) => {
     console.log('Event.RemoteCustomAction', event);
+    
+    switch (event.customAction) {
+      case 'like':
+        console.log('Like action pressed');
+        break;
+      case 'dislike':
+        console.log('Dislike action pressed');
+        break;
+      case 'stop':
+        console.log('Stop action pressed');
+        TrackPlayer.stop();
+        break;
+    }
   });
 
   TrackPlayer.addEventListener(Event.PlaybackQueueEnded, (event) => {
     console.log('Event.PlaybackQueueEnded', event);
   });
 
-  TrackPlayer.addEventListener(Event.PlaybackActiveTrackChanged, (event) => {
+  TrackPlayer.addEventListener(Event.PlaybackActiveTrackChanged, async (event) => {
     console.log('Event.PlaybackActiveTrackChanged', event);
+    const track = await TrackPlayer.getActiveTrack();
+    
+    if (track?.mediaId === 'smooth-jazz-livestream' && !isResettingLivestream) {
+      try {
+        // Set flag to prevent recursive calls
+        isResettingLivestream = true;
+        
+        console.log('Resetting player for livestream...');
+        
+        // Pause current playback
+        await TrackPlayer.pause().catch(() => {});
+        
+        // Reset the player
+        await TrackPlayer.reset();
+        
+        // Update notification capabilities for livestream only
+        await TrackPlayer.updateOptions({
+          compactCapabilities: [Capability.Play, Capability.Pause, Capability.Stop],
+          notificationCapabilities: [Capability.Play, Capability.Pause, Capability.Stop],
+        });
+        
+        // Re-add the livestream track and play it
+        await TrackPlayer.add([track]);
+        await TrackPlayer.play();
+        
+        console.log('Livestream reconfigured and playing');
+        
+        // Reset flag after a delay to allow events to settle
+        setTimeout(() => {
+          isResettingLivestream = false;
+        }, 1000);
+      } catch (error) {
+        console.error('Error resetting player for livestream:', error);
+        isResettingLivestream = false;
+      }
+    } else if (track?.mediaId !== 'smooth-jazz-livestream') {
+      // For other tracks, just update notification capabilities
+      isResettingLivestream = false;
+      await updateNotificationForTrack(track?.mediaId);
+    }
+    
     RNTPWidgetModule?.updateWidget();
   });
 
