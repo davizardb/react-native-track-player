@@ -178,7 +178,18 @@ class MusicService : HeadlessJsMediaService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         onStartCommandIntentValid = intent != null
-        Timber.tag("APM").d("onStartCommand: ${intent?.action}, ${intent?.`package`}")
+        
+        // Handle custom notification actions from Media3
+        // Media3 sends custom button clicks via Intent to onStartCommand, not through onCustomCommand
+        if (intent?.action == MEDIA3_CUSTOM_NOTIFICATION_ACTION) {
+            val customAction = intent.getStringExtra(MEDIA3_CUSTOM_NOTIFICATION_ACTION_EXTRA)
+            if (customAction != null) {
+                emit(MusicEvents.BUTTON_CUSTOM_ACTION, Bundle().apply { 
+                    putString("customAction", customAction) 
+                })
+            }
+        }
+        
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             // HACK: this is not supposed to be here. I definitely screwed up. but Why?
             onMediaKeyEvent(intent)
@@ -280,8 +291,6 @@ class MusicService : HeadlessJsMediaService() {
             ?: (customActions?.get(CUSTOM_ACTIONS_LIST_KEY) as? ArrayList<String>)
             ?: (customActions?.getSerializable(CUSTOM_ACTIONS_LIST_KEY) as? ArrayList<String>)
         notificationCapabilities = if (parsedNotificationCapabilities.isEmpty()) capabilities else parsedNotificationCapabilities
-        
-        Timber.tag("APM").d("updateOptions: customActions=$customActions, customActionsList=$customActionsList, customActionsKeys=${customActions?.keySet()}, rawValue=${customActions?.get(CUSTOM_ACTIONS_LIST_KEY)}")
 
         val playerCommandsBuilder = Player.Commands.Builder().addAll(
             // HACK: without COMMAND_GET_CURRENT_MEDIA_ITEM, notification cannot be created
@@ -331,12 +340,7 @@ class MusicService : HeadlessJsMediaService() {
                 CustomButton(
                     displayName = v,
                     sessionCommand = v,
-                    iconRes = BundleUtils.getCustomIcon(
-                        this,
-                        customActions,
-                        v,
-                        TrackPlayerR.drawable.ifl_24px
-                    )
+                    iconRes = BundleUtils.getCustomIcon(this, customActions, v, TrackPlayerR.drawable.ifl_24px)
                 ).commandButton
             }
         } else {
@@ -347,9 +351,8 @@ class MusicService : HeadlessJsMediaService() {
         customLayout = allCustomActions
 
         val sessionCommandsBuilder = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
-        allCustomActions.forEach {
-                v ->
-            v.sessionCommand?.let { sessionCommandsBuilder.add(it) }
+        allCustomActions.forEach { button ->
+            button.sessionCommand?.let { sessionCommandsBuilder.add(it) }
         }
 
         sessionCommands = sessionCommandsBuilder.build()
@@ -360,20 +363,11 @@ class MusicService : HeadlessJsMediaService() {
             mediaSession.setCustomLayout(customLayout)
         }
 
-        if (mediaSession.mediaNotificationControllerInfo != null) {
-            // https://github.com/androidx/media/blob/c35a9d62baec57118ea898e271ac66819399649b/demos/session_service/src/main/java/androidx/media3/demo/session/DemoMediaLibrarySessionCallback.kt#L107
-            mediaSession.setCustomLayout(
-                mediaSession.mediaNotificationControllerInfo!!,
-                customLayout
-            )
-            mediaSession.setAvailableCommands(
-                mediaSession.mediaNotificationControllerInfo!!,
-                sessionCommands!!,
-                playerCommands!!
-            )
+        // Update all connected controllers with the new custom layout and available commands
+        mediaSession.connectedControllers.forEach { controller ->
+            mediaSession.setCustomLayout(controller, customLayout)
+            mediaSession.setAvailableCommands(controller, sessionCommands!!, playerCommands!!)
         }
-        
-        Timber.tag("APM").d("updateOptions: customLayoutSize=${customLayout.size}, allCustomActionsSize=${allCustomActions.size}")
         
         updateCommandsForCurrentTrack()
     }
@@ -493,8 +487,6 @@ class MusicService : HeadlessJsMediaService() {
             sessionCommands!!,
             playerCommands!!
         )
-        
-        Timber.tag("APM").d("Updated commands for track. isLive=$isLive, hideNextPrev=${player.hideNextPreviousForCurrentTrack}, customLayoutSize=${customLayout.size}")
     }
 
     @MainThread
@@ -1160,9 +1152,21 @@ class MusicService : HeadlessJsMediaService() {
                 isAutomotiveController ||
                 isAutoCompanionController
             ) {
+                // Build available session commands including custom actions
+                val availableSessionCommands = if (sessionCommands != null) {
+                    sessionCommands!!
+                } else {
+                    // If updateOptions hasn't been called yet, build session commands with any existing custom actions
+                    val builder = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                    allCustomActions.forEach { button ->
+                        button.sessionCommand?.let { builder.add(it) }
+                    }
+                    builder.build()
+                }
+                
                 MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                     .setCustomLayout(customLayout)
-                    .setAvailableSessionCommands(sessionCommands ?: MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS)
+                    .setAvailableSessionCommands(availableSessionCommands)
                     .setAvailablePlayerCommands(playerCommands ?: MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
                     .build()
             } else {
@@ -1173,11 +1177,14 @@ class MusicService : HeadlessJsMediaService() {
         @OptIn(UnstableApi::class)
         override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
             super.onPostConnect(session, controller)
-            Timber.tag("APM").d("onPostConnect: ${controller.packageName}, customLayoutSize=${customLayout.size}")
-            
-            // Set custom layout after connection is established
-            if (customLayout.isNotEmpty() && session.isMediaNotificationController(controller)) {
-                mediaSession.setCustomLayout(controller, customLayout)
+            // Set custom layout and available commands after connection is established
+            if (session.isMediaNotificationController(controller)) {
+                if (customLayout.isNotEmpty()) {
+                    mediaSession.setCustomLayout(controller, customLayout)
+                }
+                if (sessionCommands != null && playerCommands != null) {
+                    mediaSession.setAvailableCommands(controller, sessionCommands!!, playerCommands!!)
+                }
             }
         }
 
@@ -1187,8 +1194,9 @@ class MusicService : HeadlessJsMediaService() {
             customCommand: SessionCommand,
             args: Bundle
         ): ListenableFuture<SessionResult> {
+            // Handle custom commands from non-notification controllers (e.g., Android Auto)
             emit(MusicEvents.BUTTON_CUSTOM_ACTION, Bundle().apply { putString("customAction", customCommand.customAction) })
-            return super.onCustomCommand(session, controller, customCommand, args)
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
 
         override fun onGetLibraryRoot(
@@ -1370,6 +1378,10 @@ class MusicService : HeadlessJsMediaService() {
 
         const val DEFAULT_JUMP_INTERVAL = 15.0
         const val DEFAULT_STOP_FOREGROUND_GRACE_PERIOD = 5
+
+        // Media3 custom notification action constants
+        private const val MEDIA3_CUSTOM_NOTIFICATION_ACTION = "androidx.media3.session.CUSTOM_NOTIFICATION_ACTION"
+        private const val MEDIA3_CUSTOM_NOTIFICATION_ACTION_EXTRA = "androidx.media3.session.EXTRAS_KEY_CUSTOM_NOTIFICATION_ACTION"
     }
 }
 

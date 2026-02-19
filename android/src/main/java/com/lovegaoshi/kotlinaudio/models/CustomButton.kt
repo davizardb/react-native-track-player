@@ -10,10 +10,13 @@ data class CustomButton (
     val displayName: String = "",
     val iconRes: Int = 0,
     val sessionCommand: String? = null,
-    val onLayout: Boolean = false,
-    val commandButton: CommandButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
-        .setDisplayName(displayName)
-        .setIconResId(iconRes)
-        .setSessionCommand(SessionCommand(sessionCommand ?: displayName, Bundle()))
-        .build()
-)
+    val onLayout: Boolean = false
+) {
+    val commandButton: CommandButton by lazy {
+        CommandButton.Builder()
+            .setDisplayName(displayName)
+            .setIconResId(iconRes)
+            .setSessionCommand(SessionCommand(sessionCommand ?: displayName, Bundle()))
+            .build()
+    }
+}
