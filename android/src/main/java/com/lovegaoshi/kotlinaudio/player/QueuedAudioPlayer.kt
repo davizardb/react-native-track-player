@@ -12,6 +12,10 @@ import java.util.*
 import kotlin.math.max
 import kotlin.math.min
 
+interface LiveAwareAudioItem {
+    val isLive: Boolean
+}
+
 class QueuedAudioPlayer(
     private val context: Context,
     options: PlayerOptions = PlayerOptions()
@@ -22,7 +26,8 @@ class QueuedAudioPlayer(
     private val queue = LinkedList<MediaItem>()
 
     private fun parseAudioItem(audioItem: AudioItem): MediaItem {
-        return audioItem2MediaItem(audioItem, if (parseEmbeddedArtwork) context else null)
+        val isLive = (audioItem as? LiveAwareAudioItem)?.isLive ?: false
+        return audioItem2MediaItem(audioItem, if (parseEmbeddedArtwork) context else null, isLive)
     }
 
     var repeatMode: RepeatMode

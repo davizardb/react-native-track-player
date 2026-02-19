@@ -3,6 +3,7 @@ package com.doublesymmetry.trackplayer.model
 import com.lovegaoshi.kotlinaudio.models.AudioItem
 import com.lovegaoshi.kotlinaudio.models.AudioItemOptions
 import com.lovegaoshi.kotlinaudio.models.MediaType
+import com.lovegaoshi.kotlinaudio.player.LiveAwareAudioItem
 
 data class TrackAudioItem(
     val track: Track,
@@ -14,5 +15,6 @@ data class TrackAudioItem(
     override val artwork: String? = null,
     override val duration: Long? = null,
     override val options: AudioItemOptions? = null,
-    override val mediaId: String? = null
-): AudioItem
+    override val mediaId: String? = null,
+    override val isLive: Boolean = false
+): AudioItem, LiveAwareAudioItem

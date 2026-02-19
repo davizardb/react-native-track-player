@@ -76,7 +76,7 @@ enum class MediaType(val value: String) {
 
 
 
-fun audioItem2MediaItem(audioItem: AudioItem, context: Context? = null): MediaItem {
+fun audioItem2MediaItem(audioItem: AudioItem, context: Context? = null, isLive: Boolean = false): MediaItem {
     return MediaItem.Builder()
         .setMediaId(audioItem.mediaId ?: UUID.randomUUID().toString())
         .setUri(audioItem.audioUrl)
@@ -108,6 +108,7 @@ fun audioItem2MediaItem(audioItem: AudioItem, context: Context? = null): MediaIt
                 }
                 putString("type", audioItem.type.toString())
                 putString("uri", audioItem.audioUrl)
+                putBoolean("isLive", isLive)
             }).build())
         .setTag(audioItem)
         .build()

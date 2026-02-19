@@ -33,7 +33,7 @@ class Track
 
     fun toAudioItem(): TrackAudioItem {
         return TrackAudioItem(this, type, uri.toString(), artist, title, album, artwork.toString(), duration,
-                AudioItemOptions(headers, userAgent, resourceId), mediaId)
+                AudioItemOptions(headers, userAgent, resourceId), mediaId, isLive)
     }
 
     init {

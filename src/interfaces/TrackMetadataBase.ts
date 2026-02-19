@@ -22,8 +22,9 @@ export interface TrackMetadataBase {
   /** The track rating */
   rating?: RatingType;
   /**
-   * (iOS only) Whether the track is presented in the control center as being
-   * live
+   * Whether the track is a live stream.
+   * - iOS: Presents the track in the control center as being live
+   * - Android: Hides next/previous buttons in the notification
    **/
   isLiveStream?: boolean;
 }

@@ -172,6 +172,8 @@ class MusicService : HeadlessJsMediaService() {
 
     private var latestOptions: Bundle? = null
     private var compactCapabilities: List<Capability> = emptyList()
+    private var notificationCapabilities: List<Capability> = emptyList()
+    private var allCustomActions: List<CommandButton> = emptyList()
     private var commandStarted = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -269,11 +271,17 @@ class MusicService : HeadlessJsMediaService() {
         }
 
         val capabilities = options.getIntegerArrayList("capabilities")?.map { Capability.entries[it] } ?: emptyList()
-        var notificationCapabilities = options.getIntegerArrayList("notificationCapabilities")?.map { Capability.entries[it] } ?: emptyList()
+        val parsedNotificationCapabilities = options.getIntegerArrayList("notificationCapabilities")?.map { Capability.entries[it] } ?: emptyList()
         compactCapabilities = options.getIntegerArrayList("compactCapabilities")?.map { Capability.entries[it] } ?: emptyList()
         val customActions = options.getBundle(CUSTOM_ACTIONS_KEY)
+        // Try multiple ways to get the array list since React Native might serialize it differently
+        @Suppress("UNCHECKED_CAST")
         val customActionsList = customActions?.getStringArrayList(CUSTOM_ACTIONS_LIST_KEY)
-        if (notificationCapabilities.isEmpty()) notificationCapabilities = capabilities
+            ?: (customActions?.get(CUSTOM_ACTIONS_LIST_KEY) as? ArrayList<String>)
+            ?: (customActions?.getSerializable(CUSTOM_ACTIONS_LIST_KEY) as? ArrayList<String>)
+        notificationCapabilities = if (parsedNotificationCapabilities.isEmpty()) capabilities else parsedNotificationCapabilities
+        
+        Timber.tag("APM").d("updateOptions: customActions=$customActions, customActionsList=$customActionsList, customActionsKeys=${customActions?.keySet()}, rawValue=${customActions?.get(CUSTOM_ACTIONS_LIST_KEY)}")
 
         val playerCommandsBuilder = Player.Commands.Builder().addAll(
             // HACK: without COMMAND_GET_CURRENT_MEDIA_ITEM, notification cannot be created
@@ -318,27 +326,39 @@ class MusicService : HeadlessJsMediaService() {
                 else -> { }
             }
         }
-        customLayout = customActionsList?.map {
-                v -> CustomButton(
-            displayName = v,
-            sessionCommand = v,
-            iconRes = BundleUtils.getCustomIcon(
-                this,
-                customActions,
-                v,
-                TrackPlayerR.drawable.ifl_24px
-            )
-        ).commandButton
-        } ?: ImmutableList.of()
+        allCustomActions = if (customActionsList != null && customActions != null) {
+            customActionsList.map { v ->
+                CustomButton(
+                    displayName = v,
+                    sessionCommand = v,
+                    iconRes = BundleUtils.getCustomIcon(
+                        this,
+                        customActions,
+                        v,
+                        TrackPlayerR.drawable.ifl_24px
+                    )
+                ).commandButton
+            }
+        } else {
+            ImmutableList.of()
+        }
+        
+        // Default custom layout shows all custom actions
+        customLayout = allCustomActions
 
         val sessionCommandsBuilder = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
-        customLayout.forEach {
+        allCustomActions.forEach {
                 v ->
             v.sessionCommand?.let { sessionCommandsBuilder.add(it) }
         }
 
         sessionCommands = sessionCommandsBuilder.build()
         playerCommands = playerCommandsBuilder.build()
+
+        // Set custom layout globally on the session
+        if (customLayout.isNotEmpty()) {
+            mediaSession.setCustomLayout(customLayout)
+        }
 
         if (mediaSession.mediaNotificationControllerInfo != null) {
             // https://github.com/androidx/media/blob/c35a9d62baec57118ea898e271ac66819399649b/demos/session_service/src/main/java/androidx/media3/demo/session/DemoMediaLibrarySessionCallback.kt#L107
@@ -352,6 +372,129 @@ class MusicService : HeadlessJsMediaService() {
                 playerCommands!!
             )
         }
+        
+        Timber.tag("APM").d("updateOptions: customLayoutSize=${customLayout.size}, allCustomActionsSize=${allCustomActions.size}")
+        
+        updateCommandsForCurrentTrack()
+    }
+
+    /**
+     * Checks if the current track is a live stream.
+     * A track is considered live if:
+     * 1. Its mediaId contains "livestream" (case-insensitive), OR
+     * 2. It has an "isLive" or "isLiveStream" extra set to true in its metadata
+     */
+    private fun isCurrentTrackLive(): Boolean {
+        val currentItem = player.exoPlayer.currentMediaItem ?: return false
+        val mediaId = currentItem.mediaId
+        
+        if (mediaId.contains("livestream", ignoreCase = true)) {
+            return true
+        }
+        
+        val extras = currentItem.mediaMetadata.extras
+        if (extras?.getBoolean("isLive", false) == true || 
+            extras?.getBoolean("isLiveStream", false) == true) {
+            return true
+        }
+        
+        return false
+    }
+
+    /**
+     * Updates the player commands based on the current track.
+     * For live tracks, SKIP_TO_NEXT and SKIP_TO_PREVIOUS commands are removed
+     * to hide the next/previous buttons in the notification, and only the stop
+     * custom action is shown.
+     */
+    @MainThread
+    fun updateCommandsForCurrentTrack() {
+        if (!this::player.isInitialized) return
+        
+        val isLive = isCurrentTrackLive()
+        
+        // Set the flag on the player to control getAvailableCommands()
+        player.hideNextPreviousForCurrentTrack = isLive
+        
+        // Notify listeners that available commands have changed
+        // This triggers the notification to update
+        player.player.notifyAvailableCommandsChanged()
+        
+        // Custom layout always shows all configured custom actions (e.g., stop button)
+        // The stop button should always be visible regardless of track type
+        customLayout = allCustomActions
+        
+        if (mediaSession.mediaNotificationControllerInfo == null) return
+        if (sessionCommands == null) return
+        
+        val playerCommandsBuilder = Player.Commands.Builder().addAll(
+            Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+            Player.COMMAND_GET_TRACKS,
+            Player.COMMAND_GET_TIMELINE,
+            Player.COMMAND_GET_METADATA,
+            Player.COMMAND_GET_AUDIO_ATTRIBUTES,
+            Player.COMMAND_GET_VOLUME,
+            Player.COMMAND_GET_DEVICE_VOLUME,
+            Player.COMMAND_GET_TEXT,
+            Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+            Player.COMMAND_SET_MEDIA_ITEM,
+            Player.COMMAND_PREPARE,
+            Player.COMMAND_RELEASE,
+        )
+        
+        notificationCapabilities.forEach { capability ->
+            when (capability) {
+                Capability.PLAY, Capability.PAUSE -> {
+                    playerCommandsBuilder.add(Player.COMMAND_PLAY_PAUSE)
+                }
+                Capability.STOP -> {
+                    playerCommandsBuilder.add(Player.COMMAND_STOP)
+                }
+                Capability.SKIP_TO_NEXT -> {
+                    if (!isLive) {
+                        playerCommandsBuilder.add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                        playerCommandsBuilder.add(Player.COMMAND_SEEK_TO_NEXT)
+                    }
+                }
+                Capability.SKIP_TO_PREVIOUS -> {
+                    if (!isLive) {
+                        playerCommandsBuilder.add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                        playerCommandsBuilder.add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                    }
+                }
+                Capability.JUMP_FORWARD -> {
+                    playerCommandsBuilder.add(Player.COMMAND_SEEK_FORWARD)
+                }
+                Capability.JUMP_BACKWARD -> {
+                    playerCommandsBuilder.add(Player.COMMAND_SEEK_BACK)
+                }
+                Capability.SEEK_TO -> {
+                    playerCommandsBuilder.add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                }
+                else -> { }
+            }
+        }
+        
+        playerCommands = playerCommandsBuilder.build()
+        
+        // Update the custom layout globally on the session
+        if (customLayout.isNotEmpty()) {
+            mediaSession.setCustomLayout(customLayout)
+        }
+        
+        // Also update for the specific notification controller if available
+        mediaSession.setCustomLayout(
+            mediaSession.mediaNotificationControllerInfo!!,
+            customLayout
+        )
+        
+        mediaSession.setAvailableCommands(
+            mediaSession.mediaNotificationControllerInfo!!,
+            sessionCommands!!,
+            playerCommands!!
+        )
+        
+        Timber.tag("APM").d("Updated commands for track. isLive=$isLive, hideNextPrev=${player.hideNextPreviousForCurrentTrack}, customLayoutSize=${customLayout.size}")
     }
 
     @MainThread
@@ -651,6 +794,7 @@ class MusicService : HeadlessJsMediaService() {
                         (it?.oldPosition ?: 0).toSeconds()
                     )
                 }
+                updateCommandsForCurrentTrack()
             }
         }
 
@@ -1023,6 +1167,17 @@ class MusicService : HeadlessJsMediaService() {
                     .build()
             } else {
                 super.onConnect(session, controller)
+            }
+        }
+
+        @OptIn(UnstableApi::class)
+        override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
+            super.onPostConnect(session, controller)
+            Timber.tag("APM").d("onPostConnect: ${controller.packageName}, customLayoutSize=${customLayout.size}")
+            
+            // Set custom layout after connection is established
+            if (customLayout.isNotEmpty() && session.isMediaNotificationController(controller)) {
+                mediaSession.setCustomLayout(controller, customLayout)
             }
         }
 

@@ -8,11 +8,18 @@ const { RNTPWidgetModule } = NativeModules;
 let isResettingLivestream = false;
 
 const updateNotificationForTrack = async (mediaId?: string) => {
+  // Always include customActions to prevent them from being cleared
+  const customActions = {
+    customActionsList: ['stop'],
+    stop: 5,
+  };
+
   if (mediaId === 'smooth-jazz-livestream') {
     // For the Smooth Jazz livestream, only show Play/Pause and Stop buttons
     await TrackPlayer.updateOptions({
       compactCapabilities: [Capability.Play, Capability.Pause, Capability.Stop],
       notificationCapabilities: [Capability.Play, Capability.Pause, Capability.Stop],
+      customActions,
     });
   } else {
     // Default notification capabilities
@@ -24,6 +31,7 @@ const updateNotificationForTrack = async (mediaId?: string) => {
         Capability.SeekTo,
         Capability.JumpBackward,
       ],
+      customActions,
     });
   }
 };
@@ -178,6 +186,10 @@ export async function PlaybackService() {
         await TrackPlayer.updateOptions({
           compactCapabilities: [Capability.Play, Capability.Pause, Capability.Stop],
           notificationCapabilities: [Capability.Play, Capability.Pause, Capability.Stop],
+          customActions: {
+            customActionsList: ['stop'],
+            stop: 5,
+          },
         });
         
         // Re-add the livestream track and play it

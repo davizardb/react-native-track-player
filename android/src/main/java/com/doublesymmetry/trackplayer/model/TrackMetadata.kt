@@ -17,6 +17,7 @@ abstract class TrackMetadata {
     var duration: Long? = null
     var rating: Rating? = null
     var mediaId: String? = null
+    var isLive: Boolean = false
 
     open fun setMetadata(context: Context, bundle: Bundle?, ratingType: Int) {
         artwork = BundleUtils.getUri(context, bundle, "artwork")
@@ -26,6 +27,7 @@ abstract class TrackMetadata {
         date = bundle.getString("date")
         genre = bundle.getString("genre")
         mediaId = bundle.getString("mediaId")
+        isLive = bundle.getBoolean("isLive", false) || bundle.getBoolean("isLiveStream", false)
 
         duration = if (bundle.containsKey("duration")) {
             bundle.getDouble("duration").toMilliseconds()

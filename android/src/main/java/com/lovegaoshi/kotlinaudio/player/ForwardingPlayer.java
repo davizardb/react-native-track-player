@@ -77,6 +77,17 @@ public class ForwardingPlayer implements Player {
         }
     }
 
+    /**
+     * Notifies all listeners that the available commands have changed.
+     * Call this after modifying any state that affects getAvailableCommands().
+     */
+    public void notifyAvailableCommandsChanged() {
+        Commands availableCommands = getAvailableCommands();
+        for (Listener listener : listeners) {
+            listener.onAvailableCommandsChanged(availableCommands);
+        }
+    }
+
     public Player switchCrossFadePlayer() {
         Player prevPlayer = currentPlayer ? player1 : player2;
         Player nextPlayer = currentPlayer ? player2 : player1;

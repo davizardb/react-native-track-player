@@ -100,6 +100,12 @@ abstract class AudioPlayer internal constructor(
     val isCurrentMediaItemLive: Boolean
         get() = exoPlayer.isCurrentMediaItemLive
 
+    /**
+     * When true, hides next/previous buttons in the notification for the current track.
+     * This is used for live streams where skip controls don't make sense.
+     */
+    var hideNextPreviousForCurrentTrack: Boolean = false
+
     private var oldPosition = 0L
 
     val position: Long
@@ -551,6 +557,13 @@ abstract class AudioPlayer internal constructor(
             mPlayer2?.setMediaItems(mediaItems, resetPosition)
         }
         override fun isCommandAvailable(command: Int): Boolean {
+            if (hideNextPreviousForCurrentTrack) {
+                return when (command) {
+                    COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, COMMAND_SEEK_TO_NEXT,
+                    COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, COMMAND_SEEK_TO_PREVIOUS -> false
+                    else -> super.isCommandAvailable(command)
+                }
+            }
             if (options.alwaysShowNext) {
                 return when (command) {
                     COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> true
@@ -562,6 +575,14 @@ abstract class AudioPlayer internal constructor(
         }
 
         override fun getAvailableCommands(): Player.Commands {
+            if (hideNextPreviousForCurrentTrack) {
+                return super.getAvailableCommands().buildUpon()
+                    .remove(COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                    .remove(COMMAND_SEEK_TO_NEXT)
+                    .remove(COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                    .remove(COMMAND_SEEK_TO_PREVIOUS)
+                    .build()
+            }
             if (options.alwaysShowNext) {
                 return super.getAvailableCommands().buildUpon()
                     .add(COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
