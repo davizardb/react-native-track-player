@@ -49,6 +49,8 @@ export const SetupService = async (background = false) => {
       Capability.SkipToPrevious,
       Capability.SeekTo,
       Capability.JumpBackward,
+      Capability.PlayFromId,
+      Capability.PlayFromSearch,
     ],
     compactCapabilities: [
       Capability.Play,

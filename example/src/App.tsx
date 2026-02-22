@@ -10,12 +10,10 @@ import {
 } from 'react-native';
 import TrackPlayer, {
   useActiveTrack,
-  AndroidAutoContentStyle,
 } from 'react-native-track-player';
 
 import { PlayerControls, Progress, Spacer, TrackInfo } from './components';
 import { QueueInitialTracksService, SetupService } from './services';
-import DemoAndroidAutoHierarchy from './services/AndroidAutoHierarchy';
 import { SponsorCard } from './components/SponsorCard';
 
 export default function App() {
@@ -96,18 +94,27 @@ function useSetupPlayer() {
   useEffect(() => {
     let unmounted = false;
     (async () => {
-      await SetupService();
-      TrackPlayer.setBrowseTree(DemoAndroidAutoHierarchy);
-      TrackPlayer.setBrowseTreeStyle(
-        AndroidAutoContentStyle.CategoryList,
-        AndroidAutoContentStyle.Grid
-      );
+      // Ensure the player is setup when the UI mounts in foreground on all platforms.
+      // Android still handles Android Auto in the headless PlaybackService, but
+      // calling SetupService here guarantees the player and queue are available
+      // when the app is foregrounded.
+      try {
+        await SetupService();
+      } catch (e) {
+        console.warn('SetupService failed in foreground:', e);
+      }
+
       if (unmounted) return;
       setPlayerReady(true);
-      const queue = await TrackPlayer.getQueue();
-      if (unmounted) return;
-      if (queue.length <= 0) {
-        await QueueInitialTracksService();
+
+      try {
+        const queue = await TrackPlayer.getQueue();
+        if (unmounted) return;
+        if (queue.length <= 0) {
+          await QueueInitialTracksService();
+        }
+      } catch (e) {
+        console.warn('Error checking/queueing initial tracks:', e);
       }
     })();
     return () => {

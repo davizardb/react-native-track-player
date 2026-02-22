@@ -1,7 +1,8 @@
 import { Platform, NativeModules } from 'react-native';
-import TrackPlayer, { Event, State, Capability } from 'react-native-track-player';
+import TrackPlayer, { Event, State, Capability, setupAndroidAuto } from 'react-native-track-player';
 import { SetupService } from './SetupService';
 import { QueueInitialTracksService } from './QueueInitialTracksService';
+import DemoAndroidAutoHierarchy from './AndroidAutoHierarchy';
 
 const { RNTPWidgetModule } = NativeModules;
 
@@ -37,8 +38,22 @@ const updateNotificationForTrack = async (mediaId?: string) => {
 };
 
 export async function PlaybackService() {
+  // Initialize Android Auto first for headless support (outside hooks)
+  // This ensures Android Auto works in cold start scenarios without the UI running
+  if (Platform.OS === 'android') {
+    try {
+      await setupAndroidAuto(DemoAndroidAutoHierarchy);
+      console.log('[PlaybackService] Android Auto initialized');
+    } catch (error) {
+      console.error('[PlaybackService] Android Auto setup failed:', error);
+    }
+  }
+
   (async () => {
-    await SetupService(true);
+    // For iOS and web, or if Android Auto setup is skipped, proceed with normal setup
+    if (Platform.OS !== 'android') {
+      await SetupService(true);
+    }
     await QueueInitialTracksService();
   })();
   

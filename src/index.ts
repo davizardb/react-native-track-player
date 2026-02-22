@@ -3,5 +3,6 @@ import * as TrackPlayer from './trackPlayer';
 export * from './constants';
 export * from './hooks';
 export * from './interfaces';
+export * from './androidAutoSetup';
 
 export default TrackPlayer;
